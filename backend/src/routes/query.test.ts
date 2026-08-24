@@ -81,6 +81,16 @@ describe("POST /api/query", () => {
         JSON.stringify({
           findings: [{ type: "key_value", label: "B", value: "beta", evidence: "SECRET_TOKEN_BETA", confidence: "high" }],
         }),
+      )
+      .mockResolvedValueOnce(
+        JSON.stringify({
+          answer: "Combined answer referencing both documents.",
+          supportingPoints: [
+            { point: "from A", documentId: idA, documentName: "a.pdf", evidence: "SECRET_TOKEN_ALPHA" },
+            { point: "from B", documentId: idB, documentName: "b.csv", evidence: "SECRET_TOKEN_BETA" },
+          ],
+          caveats: [],
+        }),
       );
 
     const res = await request(app)
@@ -90,14 +100,34 @@ describe("POST /api/query", () => {
     expect(res.status).toBe(200);
     expect(res.body.results).toHaveLength(2);
 
-    // Boundary check: every individual OpenAI call's prompt must contain at
-    // most one of the two documents' unique markers, never both.
+    // Boundary check: every EXTRACTION call's prompt (the ones that build a
+    // single-document prompt, identified by the extraction system prompt)
+    // must contain at most one of the two documents' unique markers, never
+    // both — raw document content is never merged. The synthesis call is
+    // expected to reference both, since combining already-extracted findings
+    // across documents is exactly what it exists to do (see synthesis.ts) —
+    // it's checked separately below instead of being lumped into this loop.
+    let synthesisCallCount = 0;
     for (const [messages] of mockedCallOpenAiChat.mock.calls) {
+      const systemMessage = messages.find((m: { role: string }) => m.role === "system")!;
       const userMessage = messages.find((m: { role: string }) => m.role === "user")!;
       const hasAlpha = userMessage.content.includes("SECRET_TOKEN_ALPHA");
       const hasBeta = userMessage.content.includes("SECRET_TOKEN_BETA");
-      expect(hasAlpha && hasBeta).toBe(false);
+
+      if (systemMessage.content.includes("synthesis assistant")) {
+        synthesisCallCount++;
+        // The synthesis call legitimately sees both documents' already-cited
+        // findings, but every mention must stay attributed to its own
+        // document id — never blended without attribution.
+        expect(hasAlpha && hasBeta).toBe(true);
+        expect(userMessage.content).toContain(idA);
+        expect(userMessage.content).toContain(idB);
+      } else {
+        expect(systemMessage.content).toContain("document analysis assistant");
+        expect(hasAlpha && hasBeta).toBe(false);
+      }
     }
+    expect(synthesisCallCount).toBe(1);
 
     const resultA = res.body.results.find((r: { documentId: string }) => r.documentId === idA);
     const resultB = res.body.results.find((r: { documentId: string }) => r.documentId === idB);
@@ -105,6 +135,13 @@ describe("POST /api/query", () => {
     expect(resultA.findings[0].evidence).toContain("SECRET_TOKEN_ALPHA");
     expect(resultB.status).toBe("ok");
     expect(resultB.findings[0].evidence).toContain("SECRET_TOKEN_BETA");
+
+    // The synthesis step finally answers the question directly, citing both
+    // documents by id — this is the actual fix for "no clear answer".
+    expect(res.body.answer.answer).toBe("Combined answer referencing both documents.");
+    expect(res.body.answer.supportingPoints.map((p: { documentId: string }) => p.documentId).sort()).toEqual(
+      [idA, idB].sort(),
+    );
   });
 
   it("reports a per-document error without failing the whole query when one document fails", async () => {

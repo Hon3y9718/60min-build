@@ -49,11 +49,19 @@ describe("POST /api/documents/:id/analyze", () => {
     const id = uploadRes.body.id;
     await request(app).post(`/api/documents/${id}/parse`);
 
-    mockedCallOpenAiChat.mockResolvedValueOnce(
-      JSON.stringify({
-        findings: [{ type: "key_value", label: "Amount", value: "4200", evidence: "Acme,4200", confidence: "high" }],
-      }),
-    );
+    mockedCallOpenAiChat
+      .mockResolvedValueOnce(
+        JSON.stringify({
+          findings: [{ type: "key_value", label: "Amount", value: "4200", evidence: "Acme,4200", confidence: "high" }],
+        }),
+      )
+      .mockResolvedValueOnce(
+        JSON.stringify({
+          answer: "The amount is 4200.",
+          supportingPoints: [{ point: "extracted amount", documentId: id, documentName: "ledger.csv", evidence: "Acme,4200" }],
+          caveats: [],
+        }),
+      );
 
     const res = await request(app).post(`/api/documents/${id}/analyze`).send({ question: "What is the amount?" });
 
@@ -61,5 +69,30 @@ describe("POST /api/documents/:id/analyze", () => {
     expect(res.body.documentId).toBe(id);
     expect(res.body.findings).toHaveLength(1);
     expect(res.body.findings[0].evidence).toBe("Acme,4200");
+    expect(res.body.answer.answer).toBe("The amount is 4200.");
+    expect(res.body.answerError).toBeNull();
+  });
+
+  it("still returns the extracted findings if synthesis fails, with answerError set", async () => {
+    const uploadRes = await request(app)
+      .post("/api/documents")
+      .attach("file", Buffer.from("name,amount\nAcme,4200\n"), { filename: "ledger.csv", contentType: "text/csv" });
+    const id = uploadRes.body.id;
+    await request(app).post(`/api/documents/${id}/parse`);
+
+    mockedCallOpenAiChat
+      .mockResolvedValueOnce(
+        JSON.stringify({
+          findings: [{ type: "key_value", label: "Amount", value: "4200", evidence: "Acme,4200", confidence: "high" }],
+        }),
+      )
+      .mockResolvedValueOnce("not json");
+
+    const res = await request(app).post(`/api/documents/${id}/analyze`).send({ question: "What is the amount?" });
+
+    expect(res.status).toBe(200);
+    expect(res.body.findings).toHaveLength(1);
+    expect(res.body.answer).toBeNull();
+    expect(res.body.answerError).toContain("unusable synthesis response");
   });
 });

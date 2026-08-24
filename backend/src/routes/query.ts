@@ -1,5 +1,6 @@
 import { Router } from "express";
 import { analyzeDocument } from "../services/analysis.js";
+import { synthesizeAnswer } from "../services/synthesis.js";
 import { AppError } from "../lib/errors.js";
 import { requireNonEmptyString } from "../lib/validation.js";
 import { DOCUMENT_CONCURRENCY, MAX_DOCUMENTS_PER_QUERY } from "../config/llm.js";
@@ -10,13 +11,17 @@ export const queryRouter = Router();
 /**
  * Orchestrates analysis across multiple documents for one question.
  *
- * This does NOT send multiple documents to the LLM in one prompt — it calls
- * analyzeDocument() once per document id, each with its own single-document
- * prompt (see analysisPrompt.ts). Documents are independent by construction
- * (the LLM never sees more than one at a time), so their analyses run
- * concurrently (bounded by DOCUMENT_CONCURRENCY) rather than one-at-a-time —
- * the response still groups the independently-produced, per-document
- * findings together so a client can render a cross-document comparison.
+ * Per-document extraction does NOT send multiple documents to the LLM in
+ * one prompt — it calls analyzeDocument() once per document id, each with
+ * its own single-document prompt (see analysisPrompt.ts), run concurrently
+ * (bounded by DOCUMENT_CONCURRENCY) since documents are independent by
+ * construction. After that, a separate synthesis call (services/synthesis.ts)
+ * combines the ALREADY-EXTRACTED findings from every successfully-analyzed
+ * document into one direct answer. That call never sees raw document
+ * text — only small, already-cited findings — so it's a narrow, deliberate
+ * extension of the boundary (facts may be combined once already extracted
+ * and traceable) rather than a violation of it (raw documents are still
+ * never merged). See boundaries.md for the full rationale.
  */
 queryRouter.post("/api/query", async (req, res, next) => {
   try {
@@ -48,7 +53,23 @@ queryRouter.post("/api/query", async (req, res, next) => {
       }
     });
 
-    res.status(200).json({ question, results });
+    const okResults = results.filter((r): r is Extract<(typeof results)[number], { status: "ok" }> => r.status === "ok");
+
+    // Synthesis is a bonus on top of the per-document results, not a
+    // prerequisite for them — if it fails, the caller still gets everything
+    // that already succeeded, same error-isolation philosophy as above.
+    let answer = null;
+    let answerError: string | null = null;
+    try {
+      answer = await synthesizeAnswer(
+        question,
+        okResults.map((r) => ({ documentId: r.documentId, originalName: r.originalName, findings: r.findings })),
+      );
+    } catch (err) {
+      answerError = err instanceof AppError ? err.message : "Synthesis failed.";
+    }
+
+    res.status(200).json({ question, answer, answerError, results });
   } catch (err) {
     next(err);
   }

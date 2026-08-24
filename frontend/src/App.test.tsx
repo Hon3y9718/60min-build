@@ -45,6 +45,14 @@ describe("App end-to-end flow", () => {
     });
     mockedQuery.mockResolvedValue({
       question: "What is the total?",
+      answer: {
+        answer: "The total is $4200.",
+        supportingPoints: [
+          { point: "extracted total", documentId: "doc-1", documentName: "invoice.pdf", evidence: "Invoice total: $4200" },
+        ],
+        caveats: [],
+      },
+      answerError: null,
       results: [
         {
           documentId: "doc-1",
@@ -78,6 +86,10 @@ describe("App end-to-end flow", () => {
     const card = await screen.findByTestId("result-card");
     expect(within(card).getByText("invoice.pdf")).toBeInTheDocument();
     expect(within(card).getByText("$4200")).toBeInTheDocument();
+
+    // The synthesized answer is what actually answers the user's question,
+    // not just the raw findings table.
+    expect(screen.getByTestId("answer-card")).toHaveTextContent("The total is $4200.");
   });
 
   it("shows a graceful error for a rejected upload without crashing the rest of the app", async () => {

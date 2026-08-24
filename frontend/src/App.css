@@ -147,6 +147,40 @@ button:disabled {
   cursor: not-allowed;
 }
 
+.answer-card {
+  background: #eef2ff;
+  border: 1px solid #c7d2fe;
+  border-radius: 8px;
+  padding: 1rem 1.25rem;
+  margin-top: 1rem;
+}
+
+.answer-text {
+  font-size: 1rem;
+  line-height: 1.5;
+  margin: 0.5rem 0;
+}
+
+.supporting-points {
+  margin: 0.5rem 0;
+  padding-left: 1.25rem;
+  font-size: 0.85rem;
+}
+
+.supporting-points li {
+  margin-bottom: 0.35rem;
+}
+
+.caveats {
+  font-size: 0.85rem;
+  margin-top: 0.5rem;
+}
+
+.caveats ul {
+  margin: 0.25rem 0 0;
+  padding-left: 1.25rem;
+}
+
 .result-card {
   border-top: 1px solid #eee;
   padding-top: 1rem;

@@ -41,8 +41,23 @@ export type QueryResultItem =
   | (AnalyzeResult & { status: "ok" })
   | { documentId: string; status: "error"; error: string };
 
+export type SynthesisSupportingPoint = {
+  point: string;
+  documentId: string;
+  documentName: string;
+  evidence: string;
+};
+
+export type SynthesisAnswer = {
+  answer: string;
+  supportingPoints: SynthesisSupportingPoint[];
+  caveats: string[];
+};
+
 export type QueryResponse = {
   question: string;
+  answer: SynthesisAnswer | null;
+  answerError: string | null;
   results: QueryResultItem[];
 };
 
