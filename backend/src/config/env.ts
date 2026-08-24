@@ -7,7 +7,7 @@ export const env = {
     .split(",")
     .map((origin) => origin.trim())
     .filter(Boolean),
-  groqApiKey: process.env.GROQ_API_KEY ?? "",
+  openaiApiKey: process.env.OPEN_AI_API_KEY ?? "",
   dbPath: process.env.DB_PATH ?? "./data/app.db",
   uploadDir: process.env.UPLOAD_DIR ?? "./data/uploads",
 };

@@ -1,11 +1,12 @@
 import crypto from "node:crypto";
 import { db } from "../db/index.js";
 import { AppError } from "../lib/errors.js";
-import { CHUNK_MAX_CHARS, MAX_CHUNKS_PER_DOCUMENT } from "../config/llm.js";
+import { CHUNK_CONCURRENCY, CHUNK_MAX_CHARS, MAX_CHUNKS_PER_DOCUMENT } from "../config/llm.js";
 import { chunkDocumentContent } from "./chunking.js";
-import { callGroqChat } from "./groq.js";
+import { callOpenAiChat } from "./openai.js";
 import { buildSystemPrompt, buildUserPrompt, parseFindings, type Finding } from "./analysisPrompt.js";
 import { getDocumentOrThrow, getParsedContentOrThrow } from "./documentContent.js";
+import { mapWithConcurrency } from "../lib/concurrency.js";
 
 export type AnalyzeDocumentResult = {
   documentId: string;
@@ -25,33 +26,31 @@ export async function analyzeDocument(documentId: string, question: string): Pro
   const chunks = allChunks.slice(0, MAX_CHUNKS_PER_DOCUMENT);
 
   const systemPrompt = buildSystemPrompt();
-  const findings: Finding[] = [];
 
-  for (let i = 0; i < chunks.length; i++) {
+  const findingsPerChunk = await mapWithConcurrency(chunks, CHUNK_CONCURRENCY, async (chunkText, i) => {
     const userPrompt = buildUserPrompt({
       documentId,
       originalName: document.original_name,
       docType: content.content_type,
       question,
-      chunkText: chunks[i],
+      chunkText,
       chunkIndex: i + 1,
       chunkCount: chunks.length,
     });
 
-    const raw = await callGroqChat([
+    const raw = await callOpenAiChat([
       { role: "system", content: systemPrompt },
       { role: "user", content: userPrompt },
     ]);
 
-    let chunkFindings: Finding[];
     try {
-      chunkFindings = parseFindings(raw);
+      return parseFindings(raw);
     } catch (err) {
-      throw new AppError(502, `Groq returned an unusable response for document ${documentId}: ${(err as Error).message}`);
+      throw new AppError(502, `OpenAI returned an unusable response for document ${documentId}: ${(err as Error).message}`);
     }
-    findings.push(...chunkFindings);
-  }
+  });
 
+  const findings = findingsPerChunk.flat();
   persistFindings(documentId, question, findings);
 
   return {

@@ -1,13 +1,13 @@
 import { describe, expect, it, vi, beforeEach } from "vitest";
 import request from "supertest";
 import { createApp } from "../app.js";
-import { callGroqChat } from "../services/groq.js";
+import { callOpenAiChat } from "../services/openai.js";
 
-vi.mock("../services/groq.js", () => ({
-  callGroqChat: vi.fn(),
+vi.mock("../services/openai.js", () => ({
+  callOpenAiChat: vi.fn(),
 }));
 
-const mockedCallGroqChat = vi.mocked(callGroqChat);
+const mockedCallOpenAiChat = vi.mocked(callOpenAiChat);
 const app = createApp();
 
 function minimalPdf(text: string) {
@@ -44,8 +44,8 @@ async function uploadAndParse(buffer: Buffer, filename: string, contentType: str
 }
 
 beforeEach(() => {
-  mockedCallGroqChat.mockReset();
-  mockedCallGroqChat.mockResolvedValue(JSON.stringify({ findings: [] }));
+  mockedCallOpenAiChat.mockReset();
+  mockedCallOpenAiChat.mockResolvedValue(JSON.stringify({ findings: [] }));
 });
 
 describe("POST /api/query", () => {
@@ -66,12 +66,12 @@ describe("POST /api/query", () => {
     expect(res.status).toBe(400);
   });
 
-  it("analyzes each document independently and never sends more than one document's content in a single Groq call", async () => {
+  it("analyzes each document independently and never sends more than one document's content in a single OpenAI call", async () => {
     const idA = await uploadAndParse(minimalPdf("SECRET_TOKEN_ALPHA"), "a.pdf", "application/pdf");
     const csvB = Buffer.from("name,amount\nSECRET_TOKEN_BETA,999\n", "utf-8");
     const idB = await uploadAndParse(csvB, "b.csv", "text/csv");
 
-    mockedCallGroqChat
+    mockedCallOpenAiChat
       .mockResolvedValueOnce(
         JSON.stringify({
           findings: [{ type: "key_value", label: "A", value: "alpha", evidence: "SECRET_TOKEN_ALPHA", confidence: "high" }],
@@ -90,9 +90,9 @@ describe("POST /api/query", () => {
     expect(res.status).toBe(200);
     expect(res.body.results).toHaveLength(2);
 
-    // Boundary check: every individual Groq call's prompt must contain at
+    // Boundary check: every individual OpenAI call's prompt must contain at
     // most one of the two documents' unique markers, never both.
-    for (const [messages] of mockedCallGroqChat.mock.calls) {
+    for (const [messages] of mockedCallOpenAiChat.mock.calls) {
       const userMessage = messages.find((m: { role: string }) => m.role === "user")!;
       const hasAlpha = userMessage.content.includes("SECRET_TOKEN_ALPHA");
       const hasBeta = userMessage.content.includes("SECRET_TOKEN_BETA");

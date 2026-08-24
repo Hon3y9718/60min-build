@@ -1,17 +1,17 @@
 import { describe, expect, it, vi, beforeEach } from "vitest";
 import request from "supertest";
 import { createApp } from "../app.js";
-import { callGroqChat } from "../services/groq.js";
+import { callOpenAiChat } from "../services/openai.js";
 
-vi.mock("../services/groq.js", () => ({
-  callGroqChat: vi.fn(),
+vi.mock("../services/openai.js", () => ({
+  callOpenAiChat: vi.fn(),
 }));
 
-const mockedCallGroqChat = vi.mocked(callGroqChat);
+const mockedCallOpenAiChat = vi.mocked(callOpenAiChat);
 const app = createApp();
 
 beforeEach(() => {
-  mockedCallGroqChat.mockReset();
+  mockedCallOpenAiChat.mockReset();
 });
 
 describe("POST /api/documents/:id/analyze", () => {
@@ -24,7 +24,7 @@ describe("POST /api/documents/:id/analyze", () => {
 
     const res = await request(app).post(`/api/documents/${id}/analyze`).send({});
     expect(res.status).toBe(400);
-    expect(mockedCallGroqChat).not.toHaveBeenCalled();
+    expect(mockedCallOpenAiChat).not.toHaveBeenCalled();
   });
 
   it("returns 409 when the document has not been parsed yet", async () => {
@@ -49,7 +49,7 @@ describe("POST /api/documents/:id/analyze", () => {
     const id = uploadRes.body.id;
     await request(app).post(`/api/documents/${id}/parse`);
 
-    mockedCallGroqChat.mockResolvedValueOnce(
+    mockedCallOpenAiChat.mockResolvedValueOnce(
       JSON.stringify({
         findings: [{ type: "key_value", label: "Amount", value: "4200", evidence: "Acme,4200", confidence: "high" }],
       }),

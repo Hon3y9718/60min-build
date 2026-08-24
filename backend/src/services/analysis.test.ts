@@ -2,13 +2,13 @@ import { describe, expect, it, vi, beforeEach } from "vitest";
 import crypto from "node:crypto";
 import { db } from "../db/index.js";
 import { analyzeDocument } from "./analysis.js";
-import { callGroqChat } from "./groq.js";
+import { callOpenAiChat } from "./openai.js";
 
-vi.mock("./groq.js", () => ({
-  callGroqChat: vi.fn(),
+vi.mock("./openai.js", () => ({
+  callOpenAiChat: vi.fn(),
 }));
 
-const mockedCallGroqChat = vi.mocked(callGroqChat);
+const mockedCallOpenAiChat = vi.mocked(callOpenAiChat);
 
 function insertDocument(originalName = "doc.pdf"): string {
   const id = crypto.randomUUID();
@@ -25,7 +25,7 @@ function insertContent(documentId: string, contentType: "pdf" | "csv", text: str
 }
 
 beforeEach(() => {
-  mockedCallGroqChat.mockReset();
+  mockedCallOpenAiChat.mockReset();
 });
 
 describe("analyzeDocument", () => {
@@ -38,11 +38,11 @@ describe("analyzeDocument", () => {
     await expect(analyzeDocument(id, "question")).rejects.toMatchObject({ status: 409 });
   });
 
-  it("sends exactly one Groq call for a small document, scoped to that document only, and persists the finding", async () => {
+  it("sends exactly one OpenAI call for a small document, scoped to that document only, and persists the finding", async () => {
     const id = insertDocument("invoice.pdf");
     insertContent(id, "pdf", "Invoice total: $4200. Due date: 2026-01-01.");
 
-    mockedCallGroqChat.mockResolvedValueOnce(
+    mockedCallOpenAiChat.mockResolvedValueOnce(
       JSON.stringify({
         findings: [
           {
@@ -58,8 +58,8 @@ describe("analyzeDocument", () => {
 
     const result = await analyzeDocument(id, "What is the invoice total?");
 
-    expect(mockedCallGroqChat).toHaveBeenCalledTimes(1);
-    const [messages] = mockedCallGroqChat.mock.calls[0];
+    expect(mockedCallOpenAiChat).toHaveBeenCalledTimes(1);
+    const [messages] = mockedCallOpenAiChat.mock.calls[0];
     const userMessage = messages.find((m) => m.role === "user")!;
     expect(userMessage.content).toContain("Invoice total: $4200");
     expect(userMessage.content).toContain(id);
@@ -78,7 +78,7 @@ describe("analyzeDocument", () => {
   it("drops findings the model returns without verbatim evidence", async () => {
     const id = insertDocument();
     insertContent(id, "pdf", "Some content.");
-    mockedCallGroqChat.mockResolvedValueOnce(
+    mockedCallOpenAiChat.mockResolvedValueOnce(
       JSON.stringify({ findings: [{ type: "key_value", label: "X", value: "Y", evidence: "", confidence: "high" }] }),
     );
 
@@ -86,29 +86,29 @@ describe("analyzeDocument", () => {
     expect(result.findings).toHaveLength(0);
   });
 
-  it("throws 502 when Groq returns unparsable output", async () => {
+  it("throws 502 when OpenAI returns unparsable output", async () => {
     const id = insertDocument();
     insertContent(id, "pdf", "content");
-    mockedCallGroqChat.mockResolvedValueOnce("not json");
+    mockedCallOpenAiChat.mockResolvedValueOnce("not json");
 
     await expect(analyzeDocument(id, "q")).rejects.toMatchObject({ status: 502 });
   });
 
-  it("chunks a long document into multiple Groq calls, each scoped to a single chunk of the same document", async () => {
+  it("chunks a long document into multiple OpenAI calls, each scoped to a single chunk of the same document", async () => {
     const id = insertDocument();
     const longText = Array.from({ length: 10 }, (_, i) => `Paragraph ${i} `.repeat(2000)).join("\n\n");
     insertContent(id, "pdf", longText);
 
-    mockedCallGroqChat.mockResolvedValue(JSON.stringify({ findings: [] }));
+    mockedCallOpenAiChat.mockResolvedValue(JSON.stringify({ findings: [] }));
 
     const result = await analyzeDocument(id, "q");
 
-    expect(mockedCallGroqChat.mock.calls.length).toBeGreaterThan(1);
-    expect(result.chunkCount).toBe(mockedCallGroqChat.mock.calls.length);
+    expect(mockedCallOpenAiChat.mock.calls.length).toBeGreaterThan(1);
+    expect(result.chunkCount).toBe(mockedCallOpenAiChat.mock.calls.length);
 
     // Every call's user prompt should reference this document's id, and no
     // call should be larger than one chunk's worth of content.
-    for (const [messages] of mockedCallGroqChat.mock.calls) {
+    for (const [messages] of mockedCallOpenAiChat.mock.calls) {
       const userMessage = messages.find((m) => m.role === "user")!;
       expect(userMessage.content).toContain(id);
     }
