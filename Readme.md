@@ -151,15 +151,18 @@ All backend LLM-calling endpoints were also **manually verified against the real
 
 ## 8. Clear commit history
 
-Commits so far (see `git log`):
+Commits so far, newest first (see `git log`):
 
 ```
-1e0190c Added Claude.md
-423ba5c upload/parse document
-5725c93 Document Parsing and query with LLM And basic frontend
+cfcce8b Completed
+fe7c8de Added a summary card
+f0944b2 Improved LLM Latency
 97121a5 Connected APIs with frontend
+5725c93 Document Parsing and query with LLM And basic frontend
+423ba5c upload/parse document
+1e0190c Added Claude.md
 ```
 
-Each commit corresponds to a complete, working slice of the system (backend upload/parse → backend LLM + basic frontend wiring → frontend test coverage), matching `tasks.md`'s backend-first-then-frontend build order. No `.env`/secret values are committed at any point (verified via `git ls-files`).
+Each commit corresponds to a complete, working slice of the system (backend upload/parse → backend LLM + basic frontend wiring → frontend test coverage → latency fix → answer synthesis + UI wiring), matching `tasks.md`'s backend-first-then-frontend build order. No `.env`/secret values are committed at any point (verified via `git ls-files`).
 
 Work done in this pass (LLM provider switch, frontend hardening, this document) is currently **uncommitted** — per this project's working agreement, commits are made by the user, not automatically by the assistant.
