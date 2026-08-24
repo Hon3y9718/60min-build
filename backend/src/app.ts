@@ -5,6 +5,7 @@ import rateLimit from "express-rate-limit";
 import { env } from "./config/env.js";
 import { healthRouter } from "./routes/health.js";
 import { documentsRouter } from "./routes/documents.js";
+import { queryRouter } from "./routes/query.js";
 import { errorHandler, notFoundHandler } from "./middleware/errorHandler.js";
 
 export function createApp() {
@@ -28,6 +29,7 @@ export function createApp() {
 
   app.use(healthRouter);
   app.use(documentsRouter);
+  app.use(queryRouter);
 
   app.use(notFoundHandler);
   app.use(errorHandler);

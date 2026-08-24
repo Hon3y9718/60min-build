@@ -3,7 +3,9 @@ import { MulterError } from "multer";
 import { uploadSingleDocument } from "../middleware/upload.js";
 import { saveUploadedDocument } from "../services/documents.js";
 import { extractDocumentContent } from "../services/documentContent.js";
+import { analyzeDocument } from "../services/analysis.js";
 import { AppError } from "../lib/errors.js";
+import { requireNonEmptyString } from "../lib/validation.js";
 
 export const documentsRouter = Router();
 
@@ -46,6 +48,16 @@ documentsRouter.post("/api/documents", (req, res, next) => {
 documentsRouter.post("/api/documents/:id/parse", async (req, res, next) => {
   try {
     const result = await extractDocumentContent(req.params.id);
+    res.status(200).json(result);
+  } catch (err) {
+    next(err);
+  }
+});
+
+documentsRouter.post("/api/documents/:id/analyze", async (req, res, next) => {
+  try {
+    const question = requireNonEmptyString(req.body?.question, "question");
+    const result = await analyzeDocument(req.params.id, question);
     res.status(200).json(result);
   } catch (err) {
     next(err);

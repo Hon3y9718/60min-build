@@ -17,7 +17,16 @@ export type DocumentContentResult = {
   extractedAt: string;
 };
 
-function getDocumentOrThrow(documentId: string): DocumentRecord {
+export type DocumentContentRow = {
+  document_id: string;
+  content_type: "pdf" | "csv";
+  content_text: string;
+  char_count: number;
+  meta: string;
+  extracted_at: string;
+};
+
+export function getDocumentOrThrow(documentId: string): DocumentRecord {
   const document = db.prepare("SELECT * FROM documents WHERE id = ?").get(documentId) as
     | DocumentRecord
     | undefined;
@@ -25,6 +34,19 @@ function getDocumentOrThrow(documentId: string): DocumentRecord {
     throw new AppError(404, "Document not found.");
   }
   return document;
+}
+
+export function getParsedContentOrThrow(documentId: string): DocumentContentRow {
+  const row = db.prepare("SELECT * FROM document_content WHERE document_id = ?").get(documentId) as
+    | DocumentContentRow
+    | undefined;
+  if (!row) {
+    throw new AppError(
+      409,
+      "Document has not been parsed yet. Call POST /api/documents/:id/parse first.",
+    );
+  }
+  return row;
 }
 
 export async function extractDocumentContent(documentId: string): Promise<DocumentContentResult> {

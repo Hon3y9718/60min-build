@@ -1,0 +1,122 @@
+import { describe, expect, it, vi, beforeEach } from "vitest";
+import request from "supertest";
+import { createApp } from "../app.js";
+import { callGroqChat } from "../services/groq.js";
+
+vi.mock("../services/groq.js", () => ({
+  callGroqChat: vi.fn(),
+}));
+
+const mockedCallGroqChat = vi.mocked(callGroqChat);
+const app = createApp();
+
+function minimalPdf(text: string) {
+  const content = `%PDF-1.4
+1 0 obj
+<< /Type /Catalog /Pages 2 0 R >>
+endobj
+2 0 obj
+<< /Type /Pages /Kids [3 0 R] /Count 1 >>
+endobj
+3 0 obj
+<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 4 0 R >> >> /Contents 5 0 R >>
+endobj
+4 0 obj
+<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>
+endobj
+5 0 obj
+<< /Length 44 >>
+stream
+BT /F1 24 Tf 100 700 Td (${text}) Tj ET
+endstream
+endobj
+trailer
+<< /Size 6 /Root 1 0 R >>
+%%EOF`;
+  return Buffer.from(content, "latin1");
+}
+
+async function uploadAndParse(buffer: Buffer, filename: string, contentType: string) {
+  const uploadRes = await request(app).post("/api/documents").attach("file", buffer, { filename, contentType });
+  const id = uploadRes.body.id as string;
+  await request(app).post(`/api/documents/${id}/parse`);
+  return id;
+}
+
+beforeEach(() => {
+  mockedCallGroqChat.mockReset();
+  mockedCallGroqChat.mockResolvedValue(JSON.stringify({ findings: [] }));
+});
+
+describe("POST /api/query", () => {
+  it("validates question and documentIds", async () => {
+    const res1 = await request(app).post("/api/query").send({ documentIds: ["a"] });
+    expect(res1.status).toBe(400);
+
+    const res2 = await request(app).post("/api/query").send({ question: "q", documentIds: [] });
+    expect(res2.status).toBe(400);
+
+    const res3 = await request(app).post("/api/query").send({ question: "q", documentIds: "not-an-array" });
+    expect(res3.status).toBe(400);
+  });
+
+  it("rejects more than the allowed number of documents in one query", async () => {
+    const tooMany = Array.from({ length: 11 }, (_, i) => `id-${i}`);
+    const res = await request(app).post("/api/query").send({ question: "q", documentIds: tooMany });
+    expect(res.status).toBe(400);
+  });
+
+  it("analyzes each document independently and never sends more than one document's content in a single Groq call", async () => {
+    const idA = await uploadAndParse(minimalPdf("SECRET_TOKEN_ALPHA"), "a.pdf", "application/pdf");
+    const csvB = Buffer.from("name,amount\nSECRET_TOKEN_BETA,999\n", "utf-8");
+    const idB = await uploadAndParse(csvB, "b.csv", "text/csv");
+
+    mockedCallGroqChat
+      .mockResolvedValueOnce(
+        JSON.stringify({
+          findings: [{ type: "key_value", label: "A", value: "alpha", evidence: "SECRET_TOKEN_ALPHA", confidence: "high" }],
+        }),
+      )
+      .mockResolvedValueOnce(
+        JSON.stringify({
+          findings: [{ type: "key_value", label: "B", value: "beta", evidence: "SECRET_TOKEN_BETA", confidence: "high" }],
+        }),
+      );
+
+    const res = await request(app)
+      .post("/api/query")
+      .send({ question: "Extract the secret token", documentIds: [idA, idB] });
+
+    expect(res.status).toBe(200);
+    expect(res.body.results).toHaveLength(2);
+
+    // Boundary check: every individual Groq call's prompt must contain at
+    // most one of the two documents' unique markers, never both.
+    for (const [messages] of mockedCallGroqChat.mock.calls) {
+      const userMessage = messages.find((m: { role: string }) => m.role === "user")!;
+      const hasAlpha = userMessage.content.includes("SECRET_TOKEN_ALPHA");
+      const hasBeta = userMessage.content.includes("SECRET_TOKEN_BETA");
+      expect(hasAlpha && hasBeta).toBe(false);
+    }
+
+    const resultA = res.body.results.find((r: { documentId: string }) => r.documentId === idA);
+    const resultB = res.body.results.find((r: { documentId: string }) => r.documentId === idB);
+    expect(resultA.status).toBe("ok");
+    expect(resultA.findings[0].evidence).toContain("SECRET_TOKEN_ALPHA");
+    expect(resultB.status).toBe("ok");
+    expect(resultB.findings[0].evidence).toContain("SECRET_TOKEN_BETA");
+  });
+
+  it("reports a per-document error without failing the whole query when one document fails", async () => {
+    const idGood = await uploadAndParse(minimalPdf("fine content"), "good.pdf", "application/pdf");
+
+    const res = await request(app)
+      .post("/api/query")
+      .send({ question: "q", documentIds: [idGood, "does-not-exist"] });
+
+    expect(res.status).toBe(200);
+    const results: { documentId: string; status: string }[] = res.body.results;
+    expect(results.find((r) => r.documentId === idGood)?.status).toBe("ok");
+    expect(results.find((r) => r.documentId === "does-not-exist")?.status).toBe("error");
+  });
+});

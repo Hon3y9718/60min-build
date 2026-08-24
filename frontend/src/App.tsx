@@ -1,122 +1,112 @@
-import { useState } from 'react'
-import heroImg from './assets/hero.png'
-import reactLogo from './assets/react.svg'
-import viteLogo from './assets/vite.svg'
-import './App.css'
+import { useState } from "react";
+import { ApiError, parseDocument, queryDocuments, uploadDocument } from "./api/client";
+import type { ClientDocument, QueryResponse } from "./api/types";
+import { UploadPanel } from "./components/UploadPanel";
+import { QueryPanel } from "./components/QueryPanel";
+import { ResultsPanel } from "./components/ResultsPanel";
+import "./App.css";
 
-function App() {
-  const [count, setCount] = useState(0)
-
-  return (
-    <>
-      <section id="center">
-        <div className="hero">
-          <img src={heroImg} className="base" width="170" height="179" alt="" />
-          <img src={reactLogo} className="framework" alt="React logo" />
-          <img src={viteLogo} className="vite" alt="Vite logo" />
-        </div>
-        <div>
-          <h1>Get started</h1>
-          <p>
-            Edit <code>src/App.tsx</code> and save to test <code>HMR</code>
-          </p>
-        </div>
-        <button
-          type="button"
-          className="counter"
-          onClick={() => setCount((count) => count + 1)}
-        >
-          Count is {count}
-        </button>
-      </section>
-
-      <div className="ticks"></div>
-
-      <section id="next-steps">
-        <div id="docs">
-          <svg className="icon" role="presentation" aria-hidden="true">
-            <use href="/icons.svg#documentation-icon"></use>
-          </svg>
-          <h2>Documentation</h2>
-          <p>Your questions, answered</p>
-          <ul>
-            <li>
-              <a href="https://vite.dev/" target="_blank">
-                <img className="logo" src={viteLogo} alt="" />
-                Explore Vite
-              </a>
-            </li>
-            <li>
-              <a href="https://react.dev/" target="_blank">
-                <img className="button-icon" src={reactLogo} alt="" />
-                Learn more
-              </a>
-            </li>
-          </ul>
-        </div>
-        <div id="social">
-          <svg className="icon" role="presentation" aria-hidden="true">
-            <use href="/icons.svg#social-icon"></use>
-          </svg>
-          <h2>Connect with us</h2>
-          <p>Join the Vite community</p>
-          <ul>
-            <li>
-              <a href="https://github.com/vitejs/vite" target="_blank">
-                <svg
-                  className="button-icon"
-                  role="presentation"
-                  aria-hidden="true"
-                >
-                  <use href="/icons.svg#github-icon"></use>
-                </svg>
-                GitHub
-              </a>
-            </li>
-            <li>
-              <a href="https://chat.vite.dev/" target="_blank">
-                <svg
-                  className="button-icon"
-                  role="presentation"
-                  aria-hidden="true"
-                >
-                  <use href="/icons.svg#discord-icon"></use>
-                </svg>
-                Discord
-              </a>
-            </li>
-            <li>
-              <a href="https://x.com/vite_js" target="_blank">
-                <svg
-                  className="button-icon"
-                  role="presentation"
-                  aria-hidden="true"
-                >
-                  <use href="/icons.svg#x-icon"></use>
-                </svg>
-                X.com
-              </a>
-            </li>
-            <li>
-              <a href="https://bsky.app/profile/vite.dev" target="_blank">
-                <svg
-                  className="button-icon"
-                  role="presentation"
-                  aria-hidden="true"
-                >
-                  <use href="/icons.svg#bluesky-icon"></use>
-                </svg>
-                Bluesky
-              </a>
-            </li>
-          </ul>
-        </div>
-      </section>
-
-      <div className="ticks"></div>
-      <section id="spacer"></section>
-    </>
-  )
+function createClientId(): string {
+  return typeof crypto !== "undefined" && "randomUUID" in crypto
+    ? crypto.randomUUID()
+    : `${Date.now()}-${Math.random()}`;
 }
 
-export default App
+export default function App() {
+  const [documents, setDocuments] = useState<ClientDocument[]>([]);
+  const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
+  const [question, setQuestion] = useState("");
+  const [queryResponse, setQueryResponse] = useState<QueryResponse | null>(null);
+  const [queryError, setQueryError] = useState<string | null>(null);
+  const [queryLoading, setQueryLoading] = useState(false);
+
+  function updateDocument(clientId: string, patch: Partial<ClientDocument>) {
+    setDocuments((prev) => prev.map((doc) => (doc.clientId === clientId ? { ...doc, ...patch } : doc)));
+  }
+
+  function handleFilesSelected(files: File[]) {
+    for (const file of files) {
+      const clientId = createClientId();
+      setDocuments((prev) => [
+        ...prev,
+        { clientId, id: null, fileName: file.name, status: "uploading" },
+      ]);
+      void runUploadAndParse(clientId, file);
+    }
+  }
+
+  async function runUploadAndParse(clientId: string, file: File) {
+    let documentId: string;
+    try {
+      const uploaded = await uploadDocument(file);
+      documentId = uploaded.id;
+      updateDocument(clientId, { id: uploaded.id, status: "uploaded" });
+    } catch (err) {
+      updateDocument(clientId, {
+        status: "upload_failed",
+        errorMessage: err instanceof ApiError ? err.message : "Upload failed.",
+      });
+      return;
+    }
+
+    updateDocument(clientId, { status: "parsing" });
+    try {
+      const parsed = await parseDocument(documentId);
+      updateDocument(clientId, { status: "parsed", meta: parsed.meta });
+    } catch (err) {
+      updateDocument(clientId, {
+        status: "parse_failed",
+        errorMessage: err instanceof ApiError ? err.message : "Parsing failed.",
+      });
+    }
+  }
+
+  function handleToggleSelect(id: string) {
+    setSelectedIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) {
+        next.delete(id);
+      } else {
+        next.add(id);
+      }
+      return next;
+    });
+  }
+
+  async function handleSubmitQuery() {
+    setQueryLoading(true);
+    setQueryError(null);
+    try {
+      const response = await queryDocuments(question.trim(), Array.from(selectedIds));
+      setQueryResponse(response);
+    } catch (err) {
+      setQueryResponse(null);
+      setQueryError(err instanceof ApiError ? err.message : "Query failed.");
+    } finally {
+      setQueryLoading(false);
+    }
+  }
+
+  return (
+    <div className="app">
+      <header className="app-header">
+        <h1>Document Intelligence Workbench</h1>
+        <p>Upload documents, ask a question, and get findings traceable back to their source document.</p>
+      </header>
+
+      <main className="app-main">
+        <UploadPanel documents={documents} onFilesSelected={handleFilesSelected} />
+        <QueryPanel
+          documents={documents}
+          selectedIds={selectedIds}
+          onToggleSelect={handleToggleSelect}
+          question={question}
+          onQuestionChange={setQuestion}
+          onSubmit={handleSubmitQuery}
+          loading={queryLoading}
+        />
+        <ResultsPanel response={queryResponse} error={queryError} />
+      </main>
+    </div>
+  );
+}
