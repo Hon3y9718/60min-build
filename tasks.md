@@ -21,6 +21,7 @@
 - [x] Tests: prompt boundary (single call never contains >1 document's content, verified at both service and HTTP layer with mocked LLM client), findings persistence, malformed/unevidenced LLM output dropped, chunking, validation errors — 40 tests total, all passing
 - [x] Live-verified against the real OpenAI API (not just mocks): single-doc analyze and multi-doc query, confirmed no cross-document leakage in real responses
 - [x] Fixed a real latency incident (4+ min query → ~17s, ~14x): raised CHUNK_MAX_CHARS 12k→80k (63k-char doc: 6 chunks→1), added bounded concurrency for chunks/documents (`lib/concurrency.ts`), set `reasoning_effort: "minimal"` on the OpenAI call (~3x faster per call, no output-quality drop). Root-caused with real DB timestamps + live API before/after comparison, not guessed. Full writeup in `boundaries.md` §7, including RAG flagged as the next step beyond this.
+- [x] Added a synthesis step (`services/synthesis.ts`, `synthesisPrompt.ts`) after a real usage gap: per-document tables with no direct answer to e.g. "should the bank give this loan." Combines already-extracted, already-cited findings (never raw document text) into one direct answer with per-point document attribution — deliberate, narrow, documented exception to the one-document-per-prompt rule (`boundaries.md` §8). Wired into both `/api/documents/:id/analyze` and `/api/query` (`answer`/`answerError` fields), fails gracefully without losing already-computed findings. Live-verified: correctly gave a reasoned "conditional caution, don't approve outright" assessment across 3 real documents, surfaced a real address-mismatch discrepancy, and refused a genuine embedded prompt-injection attempt in one document twice (extraction + synthesis layers). 52 backend tests total, all passing.
 
 ## Frontend
 - [x] Init Vite + React + TypeScript project in `frontend/`
@@ -29,8 +30,9 @@
 - [x] Query section: select one or more parsed documents, ask a question, submit to /api/query (`QueryPanel.tsx`)
 - [x] Results section: findings grouped per document (never merged), evidence shown per finding, copy-to-clipboard (`ResultsPanel.tsx`)
 - [x] vitest + React Testing Library setup (jsdom), `npm test` in frontend/
-- [x] Tests per section: 22 tests total — UploadPanel (5), QueryPanel (6), ResultsPanel (7), App end-to-end flow (4)
 - [x] Live-verified in a real browser (not just mocked tests): upload → parse → ask a real question → evidence-backed findings rendered, using the actual running backend + OpenAI
+- [x] Disabled dark mode (`color-scheme: light`, explicit body background/text) — was rendering with browser-default dark UA styling clashing with the app's light-only design
+- [x] Wired the synthesis `answer`/`answerError` fields into `ResultsPanel.tsx` — rendered as a highlighted callout above the per-document tables (was built backend-first and initially missed on the frontend; caught immediately from live user feedback and fixed same-session). 25 frontend tests total, all passing.
 
 ## Docs
 - [x] readme.md (architecture, assumptions, completed functionality, known limitations, security considerations, productionisation, tests, commit history)
